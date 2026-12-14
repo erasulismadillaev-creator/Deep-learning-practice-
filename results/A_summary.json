@@ -1,0 +1,11 @@
+{
+  "main_hosts": 191249,
+  "S1_hosts": 27787,
+  "S2_hosts": 28687,
+  "train_hosts": 133876,
+  "val_hosts": 28686,
+  "test_hosts": 28687,
+  "n_features_numeric": 28,
+  "n_model_inputs": 58,
+  "feature_extraction_ms_per_1000": 28.806408727432718
+}
