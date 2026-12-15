@@ -124,7 +124,7 @@ The naive setup uses all flow features plus `Destination Port`, keeps duplicates
 - **PR-AUC 0.999841, ROC-AUC 0.999958, 247 errors on 254,767 test flows**;
 - **23,920 test rows (9.4 %) are exact copies of training rows**.
 
-The model can read the victim's port, and flows of the same burst sit on both sides of the split. The rest of Part A removes these effects.
+The model can read the victim's port, and flows of the same burst sit on both sides of the split. The rest of Part A removes the copies and the identifiers, and limits burst sharing to neighbouring minutes (see the limitation in A.7).
 
 ### A.4 Leakage audit of the identifier columns → all dropped
 
@@ -187,7 +187,9 @@ Result: **2,233,927 clean flows**. PortScan shrinks from 158,930 to 1,851 unique
 **Remaining limitation.** The session boundaries are inferred, because the timestamps have minute resolution.
 
 - 404,208 consecutive flows of the same 5-tuple lie in different splits. Their median gap is 32 min, so they are new connections on a re-used port, not one connection.
-- A stricter check finds **51,079 flows (2.29 %)** where a 60–100 s piece of the same 5-tuple started ≤ 180 s earlier in another split. These *could* be timeout cuts after an idle tail. Test scores for long-lived DoS connections may therefore be slightly optimistic.
+- A stricter check finds **51,079 flows (2.29 %)** where a 60–100 s piece of the same 5-tuple started ≤ 180 s earlier in another split. These *could* be timeout cuts after an idle tail. The effect on the test results is negligible: only 54 of the 25,897 test attacks are borderline, and recall without them is 95.8 % (HGB) and 95.7 % (MLP).
+
+**Main limitation: attack bursts still span the splits.** The split separates whole minutes and whole sessions, not whole bursts. Each attack type runs for a few minutes to a few hours on one day, so neighbouring minutes of the same burst can land in train and test: **99.6 % of test attacks have training flows of the same attack type within 2 minutes**. The test split therefore measures detection of *known tools in a known campaign*. Splitting by whole day would avoid this, but most attack types would then be missing from train. The S1 capture is the honest measure for an unseen campaign.
 
 **Class-distribution shift between splits:**
 
@@ -235,7 +237,7 @@ The full table is `results/A_feature_decisions.csv` (84 rows: column, decision, 
 
 - 97 % of DoS Hulk flows carry `Init_Win_bytes_backward` = 235, against 0.18 % of benign flows.
 - 91 % of SSH-Patator flows carry 247.
-- 29200, the Linux default of the Kali attacker, appears as `Init_Win_bytes_forward` in 9 of 10 attack types.
+- 29200, the Linux default of the Kali attacker, is the most common `Init_Win_bytes_forward` value in 8 of 10 attack types.
 
 These values describe the **OS TCP stacks of the particular attacker and victim machines**, not the attack, so all three fields are dropped. Among the kept features **no single one exceeds the 0.95 univariate-AUC alarm line**; the strongest is `Fwd IAT Max` at 0.941.
 
@@ -388,7 +390,7 @@ L-BFGS logistic regression is deterministic, so its std is 0 by construction.
 
 ![Regime shift](figures/D3_regime_shift.png)
 
-**S1, unseen DDoS tool:** every model loses about a third of its recall. The threshold locked on known attacks misses 37–39 % of the new tool, while the FPR on the capture's benign traffic stays ≤ 0.45 %. PR-AUC drops most for the MLP (0.991 → 0.924, ±0.031 over seeds) and least for HGB (→ 0.956).
+**S1, unseen DDoS tool:** HGB and the MLP lose about a third of their recall, LR almost three quarters. At the locked thresholds HGB and the MLP miss 37–39 % of the new tool, while the FPR on the capture's benign traffic stays ≤ 0.45 %. S1 PR-AUC must not be compared directly with the test value: PR-AUC depends on prevalence, and S1 is 60 % attacks against 7.5 % in test. Recall and FPR at the locked threshold are the comparable numbers. PR-AUC drops most for the MLP (0.991 → 0.924, ±0.031 over seeds) and least for HGB (→ 0.956).
 
 **S2, timing shift:** the **MLP degrades most gracefully**: PR-AUC 0.991 → 0.991 / 0.990 and recall −0.1 / −0.3 pp. HGB loses 1.9 / 4.8 pp of recall, concentrated on timing-defined attacks (seed 42):
 
@@ -494,18 +496,20 @@ The 167 GoldenEye flows missed by both models have only 1.9 % attack neighbours:
 - **Missed DDoS flows** have 15 %, and for **77 % of them the single nearest training flow is benign**.
 - **What the missed flows are:** ≈6-s attempts with 5 forward packets and **no backward packet**, which the overloaded victim never answered. Such a flow carries no attack content in its statistics.
 - **What the detected flows are:** the server's ≈2.3 kB answers, which resemble DoS Hulk.
-- **Same flows for both models:** HGB and the MLP fail on the same flows (recall 0.632 vs 0.633). The limit is the per-flow representation, not the model.
+- **Same flows for both models:** HGB and the MLP fail on almost the same flows: 98.9 % of all DDoS flows missed by either model are missed by both (seed 42). The limit is the per-flow representation, not the model.
 
 ---
 
 ## Discussion, limitations and future work
 
-* **The protocol is the main contribution.** The naive pipeline reports PR-AUC 0.99984. Our protocol removes duplicates, identifiers, fingerprints and burst sharing. It still gives a high, but now defensible, PR-AUC of 0.991, with 95.6–95.7 % recall at a 0.1 % false-alarm budget. Generalisation to a new attack tool is far lower (61–63 % recall).
+* **The protocol is the main contribution.** The naive pipeline reports PR-AUC 0.99984. Our protocol removes duplicates, identifiers, fingerprints and shared sessions / minutes. It still gives a high PR-AUC of 0.991, with 95.6–95.7 % recall at a 0.1 % false-alarm budget. Generalisation to a new attack tool is far lower (61–63 % recall).
 * **The MLP vs trees question has no single winner.**
   - In-distribution, the two are tied.
   - The MLP degrades more gracefully under a rate shift and is 9× cheaper at inference.
   - HGB is more reproducible across seeds, slightly better on the unseen DDoS ranking, and much cheaper to train.
 * **Limitations:**
+  - Bursts of the same attack span train and test at minute level, so in-distribution scores are optimistic for new campaigns (A.7).
+  - The session rule and the split were revised several times after full runs, because leakage checks on earlier versions failed. Test scores of those versions were visible, so the test split is not perfectly untouched. No hyper-parameter or threshold was chosen on test.
   - Session boundaries are inferred from minute-resolution timestamps; 2.29 % of flows are borderline (A.7).
   - Heartbleed and SQL injection cannot be evaluated on test.
   - Labels contain noise (Case 2).
@@ -552,11 +556,12 @@ All screenshots were captured from the executed notebooks on our machine (`tools
 
 In line with the course policy, we disclose that this project was developed with the help of **Claude (Anthropic)**, an AI coding assistant. It was used to:
 
+- propose the experimental design (split rule, grids, stress tests, error cases);
 - write and run the code in `src/` and `notebooks/`;
 - generate figures and screenshots;
-- draft this report.
+- draft this report and the defence notes.
 
-Every number in this report was produced by executing the notebooks in this repository on our own laptop; the outputs are saved in the notebooks and in `results/`. The team verified the results and is responsible for the experimental design choices. Each member must be able to explain every step during the individual defence.
+Every number in this report was produced by executing the notebooks (and `tools/audit_limitations.py`) in this repository on our own laptop; the outputs are saved in the notebooks and in `results/`. The team is responsible for the submitted work. Each member must be able to explain every step during the individual defence.
 
 ## Team
 

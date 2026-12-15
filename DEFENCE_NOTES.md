@@ -42,7 +42,8 @@ Every attack type happens on one day only. A day split would put entire attack t
 
 **Q: Is the split really leakage-free?**
 - **Guaranteed:** no shared windows, no shared sessions under our rule, no duplicate vectors, no identifier inputs.
-- **Limitation:** timestamps have only minute resolution, so session boundaries are inferred. 2.29 % of flows are borderline (a 60–100 s piece of the same 5-tuple in another split ≤ 180 s earlier).
+- **Main limitation:** bursts still span the splits. We separate minutes and sessions, not whole bursts: 99.6 % of test attacks have training flows of the same type within 2 minutes. The test split measures known tools in a known campaign; S1 measures an unseen one. A day split would remove most attack types from train.
+- **Smaller limitation:** timestamps have only minute resolution, so session boundaries are inferred. 2.29 % of flows are borderline, but only 54 of them are test attacks; recall without them is unchanged (95.8 % / 95.7 %).
 - **Separate unseen scenario:** S1, the whole Friday-afternoon DDoS capture, is held out completely.
 
 **Q: How do the class distributions shift between splits?**
@@ -52,7 +53,7 @@ Every attack type happens on one day only. A day split would put entire attack t
 - Feature drift is small: max KS 0.062, protocol-mix JS ≤ 0.0006 bits.
 
 **Q: How do you avoid leakage in preprocessing?**
-The imputer (median), the signed log1p, the StandardScaler and the protocol one-hot are fitted **on train only** and saved in `models/preprocessor.joblib`. Train has exactly mean 0 / std 1; val (−0.046 / 0.977) and test (−0.045 / 1.002) do not, which shows the scaler was not refit on them. Hyperparameters and thresholds come from validation only; test is used once.
+The imputer (median), the signed log1p, the StandardScaler and the protocol one-hot are fitted **on train only** and saved in `models/preprocessor.joblib`. Train has exactly mean 0 / std 1; val (−0.046 / 0.977) and test (−0.045 / 1.002) do not, which shows the scaler was not refit on them. Hyperparameters and thresholds come from validation only. Be honest if asked: we revised the split rule several times after full runs, because leakage checks failed, so we had seen test scores of earlier versions.
 
 ## Models (Parts B, C)
 
@@ -98,7 +99,7 @@ After every epoch we compute validation PR-AUC. If it does not improve for 6 epo
 - **LR:** PR-AUC 0.817, recall 38 %.
 
 **Q: Why is the MLP less stable across seeds?**
-Seed 2026 stopped early (best epoch 10) and its locked threshold lets through 3.5 pp fewer attacks (recall 93.4 % vs 96.7 / 97.0 %). Its PR-AUC (ranking) is almost the same (0.990 vs 0.991–0.992). The instability lies at the strict operating point, where a few hundred borderline flows decide recall.
+Seed 2026 stopped early (best epoch 10) and at its locked threshold it detects about 3.5 pp fewer attacks (recall 93.4 % vs 96.7 / 97.0 %). Its PR-AUC (ranking) is almost the same (0.990 vs 0.991–0.992). The instability lies at the strict operating point, where a few hundred borderline flows decide recall.
 
 **Q: How did you test regime shift, and what happened?**
 - **S1 — unseen DDoS capture**, held out before splitting.
@@ -139,4 +140,4 @@ Train contains 330 of these mislabelled flows. The MLP fits them as benign, whil
 - **Subsampling:** only the hyperparameter searches use a 30 % sample of whole training windows (seed 42). The final models and all evaluations use the full splits.
 
 **Q: How did you use generative AI?**
-Claude (Anthropic) was used as a coding assistant for code, experiments, figures and report drafting. This is disclosed in the report. Every number comes from notebooks we executed on our own laptop. We verified the results and can explain every step.
+Claude (Anthropic) was used as a coding assistant for code, experiments, figures and report drafting. This is disclosed in the report. Every number comes from notebooks we executed on our own laptop. It also proposed much of the experimental design. Say honestly which parts you checked yourself: the course asks for disclosed AI use *with verified contributions*.
