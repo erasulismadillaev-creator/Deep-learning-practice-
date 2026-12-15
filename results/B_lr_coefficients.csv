@@ -1,59 +1,69 @@
 ,0
-tld__suffix_edu,-8.061836
-tld__suffix_gov,-8.007946
-tld__suffix_org.uk,-3.0387452
-tld__suffix_org,-2.7648835
-tld__suffix_co.jp,-2.633088
-num__suffix_n_labels,-2.6251435
-num__avg_label_len,-2.2846792
-num__n_subdomain_labels,-2.2288306
-tld__suffix_ca,-1.4343673
-tld__suffix_com,-1.3902841
-num__subdomain_entropy,-1.1380004
-tld__suffix_de,-1.0937929
-tld__suffix_net,-1.0766956
-tld__suffix_nl,-1.0575409
-tld__suffix_it,-0.9874323
-tld__suffix_co.uk,-0.8460432
-num__max_digit_run,-0.79919046
-tld__suffix_fr,-0.6989673
-tld__suffix_info,-0.47382024
-num__suffix_is_cc,-0.40345067
-num__sld_entropy,-0.26525226
-tld__suffix_io,-0.21499375
-num__sld_n_hyphens,-0.13165697
-num__longest_label_len,-0.08113242
-num__vowel_ratio,-0.077854745
-tld__suffix_com.au,-0.07300187
-num__sld_digit_ratio,0.029399911
-num__host_is_ip,0.07300043
-tld__suffix_infrequent_sklearn,0.08389367
-num__host_entropy,0.08512323
-num__alpha_digit_switches,0.11081227
-num__max_consonant_run,0.12001771
-num__brand_compound_sld,0.15702018
-num__brand_in_subdomain,0.16482215
-tld__suffix_eu,0.17506687
-num__n_suspicious_words,0.22487988
-num__is_shortener,0.2638669
-num__digit_ratio,0.31101355
-tld__suffix_pl,0.32693288
-num__is_punycode,0.33598697
-num__n_hyphens,0.4567048
-num__host_len,0.5015242
-num__suffix_len,0.71990454
-tld__suffix_com.br,0.9053498
-tld__suffix_ru,0.98945093
-num__n_digits,1.0102208
-tld__suffix_co,1.0333174
-tld__suffix_us,1.193385
-tld__suffix_in,1.194903
-tld__suffix_cn,1.7317449
-num__n_labels,1.8813854
-num__sld_len,1.9560188
-num__subdomain_len,3.1934783
-tld__suffix_xyz,3.6289954
-tld__suffix_top,4.424191
-tld__suffix_ml,5.9212413
-tld__suffix_cf,6.618284
-tld__suffix_ga,6.666221
+Idle Min,-40.004997
+Packet Length Variance,-37.775135
+Bwd IAT Total,-26.440228
+Protocol_17.0,-14.495617
+Active Max,-13.438956
+Bwd IAT Max,-11.552727
+Packet Length Mean,-11.536875
+Bwd Packet Length Min,-8.8046255
+Bwd Packet Length Std,-6.7460556
+Protocol_6.0,-4.803983
+Active Min,-4.6046834
+Flow IAT Max,-4.3311296
+Total Fwd Packets,-3.7572327
+Subflow Fwd Packets,-3.7572327
+Fwd IAT Total,-2.874935
+Total Length of Bwd Packets,-2.5082376
+Subflow Bwd Bytes,-2.508016
+Bwd Header Length,-2.4845595
+Fwd Packet Length Std,-2.194453
+Fwd Packet Length Max,-2.1470857
+PSH Flag Count,-1.9744271
+ACK Flag Count,-1.8664014
+Fwd IAT Min,-1.6895615
+Idle Std,-1.4899057
+Total Length of Fwd Packets,-1.4015253
+Subflow Fwd Bytes,-1.4015169
+Active Std,-1.3866249
+Flow IAT Mean,-1.2835875
+Flow Packets/s,-1.2581314
+Fwd IAT Std,-1.1889297
+Fwd IAT Mean,-1.1646324
+Flow Bytes/s,-0.9884253
+Max Packet Length,-0.769112
+Avg Bwd Segment Size,-0.71098125
+Bwd Packet Length Mean,-0.71098125
+ECE Flag Count,-0.5118828
+Bwd IAT Min,-0.5049226
+Fwd Packet Length Min,-0.4819976
+RST Flag Count,-0.40047452
+URG Flag Count,-0.3916054
+act_data_pkt_fwd,-0.3102929
+FIN Flag Count,-0.08074218
+CWE Flag Count,-0.07470575
+Fwd URG Flags,-0.07470575
+Bwd Packets/s,-0.016641779
+SYN Flag Count,0.06567265
+Fwd PSH Flags,0.06567265
+Down/Up Ratio,0.069733635
+Avg Fwd Segment Size,1.3410358
+Fwd Packet Length Mean,1.3410358
+Min Packet Length,1.6459781
+Bwd IAT Std,1.703237
+Flow IAT Min,1.8975055
+Idle Mean,1.9984167
+Flow IAT Std,2.1645687
+Fwd Packets/s,2.8580534
+Total Backward Packets,4.1721697
+Subflow Bwd Packets,4.1721697
+Flow Duration,4.726064
+Fwd IAT Max,7.271211
+Fwd Header Length,9.082907
+Bwd Packet Length Max,11.158072
+Average Packet Size,13.092794
+Active Mean,15.207059
+Protocol_0.0,21.582134
+Bwd IAT Mean,33.18198
+Packet Length Std,39.82168
+Idle Max,40.760986
