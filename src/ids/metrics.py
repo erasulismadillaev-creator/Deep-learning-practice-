@@ -11,7 +11,8 @@ from sklearn.metrics import (average_precision_score, confusion_matrix, f1_score
 
 # Operating-point policy (identical for every model):
 #   maximise Recall subject to validation FPR <= MAX_FPR; ties -> higher precision.
-MAX_FPR = 0.01
+#   0.1 % = at most one false alarm per 1,000 benign flows (flow-level IDS alert budget).
+MAX_FPR = 0.001
 
 
 def threshold_sweep(y, s, n_grid: int = 2001) -> pd.DataFrame:
@@ -64,7 +65,7 @@ def compute_metrics(y, s, thr: float) -> dict:
 
 
 def precision_at_prevalence(recall: float, fpr: float, prevalence: float) -> float:
-    """Expected precision if phishing made up `prevalence` of traffic (Bayes rule)."""
+    """Expected precision if attacks made up `prevalence` of traffic (Bayes rule)."""
     num = recall * prevalence
     den = num + fpr * (1 - prevalence)
     return num / den if den > 0 else 0.0

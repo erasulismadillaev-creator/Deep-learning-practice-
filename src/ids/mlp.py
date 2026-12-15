@@ -38,7 +38,7 @@ class ResidualBlock(nn.Module):
         return x + self.drop(h) if self.residual else self.drop(h)
 
 
-class PhishMLP(nn.Module):
+class IDSMLP(nn.Module):
     """Input projection -> N residual blocks -> bottleneck -> 1 logit.
 
     Hidden layers: stem (d->width), 2*n_blocks linear layers inside the residual
@@ -120,7 +120,7 @@ def train_mlp(X_tr, y_tr, X_va, y_va, cfg: TrainConfig, seed: int, verbose: bool
     if not cfg.class_weighting:
         pos_weight = 1.0
 
-    model = PhishMLP(X_tr.shape[1], cfg.width, cfg.n_blocks, cfg.dropout, cfg.residual)
+    model = IDSMLP(X_tr.shape[1], cfg.width, cfg.n_blocks, cfg.dropout, cfg.residual)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
     if cfg.scheduler == "cosine":
         sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=cfg.max_epochs, eta_min=cfg.lr * 0.01)
