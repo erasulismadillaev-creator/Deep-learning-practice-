@@ -1,36 +1,57 @@
-# Phishing URL Detection under a Leakage-Free Protocol
+# Network Intrusion Detection on CIC-IDS2017 under a Leakage-Free Protocol
 ### DLC — Deep Learning in Cybersecurity · Assignment 1 (25 pts) · Astana IT University 2026–2027
 
 | Item | Details |
 |---|---|
 | **Group** | CS-2403 |
 | **Team** | Ismadillaev Yerasyl · Nurislam Kuramys |
-| **Topic** | Phishing URL detection (the assignment brief's protocol — Parts A–D — applied to phishing URLs) |
-| **Dataset** | PhiUSIIL Phishing URL Dataset (UCI ML Repository #967, CC BY 4.0), 235,795 URLs |
-| **Code** | `notebooks/01…04` (executed, with outputs) + `src/phish/` · repository: `erasulismadillaev-creator/Deep-learning-practice-` |
-| **Hardware** | Apple M1 (8 cores), 8 GB RAM, macOS, CPU only · Python 3.15, PyTorch 2.15, scikit-learn 1.10 |
+| **Dataset** | CIC-IDS2017 (Canadian Institute for Cybersecurity), `GeneratedLabelledFlows` / `TrafficLabelling`: 8 offline CSVs, Monday–Friday, 3 – 7 July 2017 |
+| **Task** | Binary flow classification BENIGN vs ATTACK; the 14 attack types are kept for analysis |
+| **Code** | `notebooks/01…04` (executed, with outputs) + `src/ids/` · repository `erasulismadillaev-creator/Deep-learning-practice-` |
+| **Hardware** | Apple M1 (8 cores), 8 GB RAM, macOS, **CPU only** · Python 3.15, PyTorch 2.15, scikit-learn 1.10, pandas 3.1 |
 
 ---
 
 ## Executive summary
 
-**1. The dataset leaks the label in at least four ways.** Every legitimate URL was stored as `https://www.<domain>` with no path, while phishing URLs keep their real form. One pre-computed feature (`URLSimilarityIndex`) is exactly 100 for every legitimate URL. HTML-crawl features differ by collection pipeline, and the `FILENAME` id alone identifies 55 % of phishing. A naive pipeline (all 50 provided features, random row split) therefore reaches **PR-AUC = 1.000000 with 0 errors** on 70,739 test URLs. That score measures how the dataset was assembled, not phishing detection.
+**1. The raw data rewards shortcuts.** We ran a naive pipeline: all 78 flow features plus the destination port, duplicates kept, a random row split and gradient boosting. It reaches **PR-AUC 0.99984 with 247 errors on 254,767 test flows**. However, 23,920 of those test rows (9.4 %) are exact copies of training rows. In addition:
 
-**2. Our leakage-free protocol** canonicalises every URL to its hostname, extracts 29 *stateless* lexical features, removes duplicate and label-conflicting hosts, holds out an unseen-infrastructure scenario (27,787 hosting-platform hosts), and splits **70/15/15 by registered domain** with **zero overlap of 122k+ domain keys**. All scaling, imputation and suffix vocabularies are fitted on train only.
+- 99.64 % of attacks come from one NAT address and go to one victim;
+- a score that only knows *the attack share of the flow's capture minute* already reaches ROC-AUC 0.987.
 
-**3. Honest test results** (mean ± std over seeds 42/1024/2026, threshold locked on validation at FPR ≤ 1 %):
+**2. Our leakage-free protocol** works as follows:
 
-| Model | PR-AUC | Recall | Precision | FPR | Macro F1 | Train (s) | Inference (ms / 1k) | Params |
-|---|---|---|---|---|---|---|---|---|
-| Logistic Regression | 0.7675 ± 0.0000 | 0.392 | 0.960 | 0.0068 | 0.720 | 0.58 | 0.02 | 59 |
-| HistGradientBoosting | 0.7798 ± 0.0008 | 0.436 | 0.962 | 0.0071 | 0.745 | 2.38 | 3.03 | trees |
-| **Residual MLP (PyTorch)** | **0.7809 ± 0.0001** | 0.433 | 0.962 | 0.0072 | 0.744 | 26.2 | 0.80 | 79,297 |
+- It removes 596,276 duplicate and 540 label-conflicting flows, leaving 2,233,927 clean flows.
+- It drops all six identifier / time columns and three TCP-stack fingerprint features (`Init_Win_bytes_*`, `min_seg_size_forward`). Every column has a documented drop/keep decision (65 numeric features + protocol = 68 inputs).
+- It holds out the whole **Friday-afternoon DDoS capture** as an unseen-attack scenario.
+- It splits the remaining 2.02 M flows **70 / 15 / 15 by whole one-minute capture windows**, with long connections kept in the window where they started. An assert proves **zero shared windows and zero shared sessions**.
+- Imputer and scaler are fitted on train only.
 
-The MLP and gradient boosting are tied; both beat the linear model.
+**3. Honest test results.** Mean ± std over seeds 42 / 1024 / 2026; thresholds are locked on validation at FPR ≤ 0.1 %.
 
-**4. Regime-shift stress test.** All models learned *"sub-domain ⇒ phishing"*, because legitimate homepages in the dataset almost never have sub-domains (2.9 %). Giving legitimate test hosts one realistic sub-domain (`mail.`, `shop.`, `login.` …) raises the false-positive rate from 0.7 % to **43 % (LR) / 62 % (HGB) / 65 % (MLP)**. The more flexible the model, the harder it exploits the artefact. Augmenting the training set with sub-domains from a disjoint vocabulary brings this FPR back to **5 %**, at a cost of −0.038 test PR-AUC.
+| Model | PR-AUC | Precision | Recall | Macro F1 | Weighted F1 | FPR | Train (s) | Inference (ms / 1k flows) | Params |
+|---|---|---|---|---|---|---|---|---|---|
+| Logistic Regression | 0.8172 ± 0.0000 | 0.960 | 0.379 | 0.759 | 0.942 | 0.13 % | 48 | 0.03 | 69 |
+| HistGradientBoosting | 0.9905 ± 0.0019 | 0.984 | 0.956 ± 0.002 | 0.984 | 0.996 | 0.13 % | 64 | 9.2 | 343 trees |
+| **Residual MLP (PyTorch)** | **0.9910 ± 0.0012** | 0.985 | 0.957 ± 0.020 | 0.984 | 0.996 | 0.12 % | 205 | 1.0 | 80,577 |
 
-**5. Error analysis.** 54 % of test phishing hosts are missed by *all* models. These are mostly **compromised legitimate sites** whose phishing page lived in the URL path; in host-feature space they sit inside the legitimate cloud (only 29 % phishing nearest neighbours). False alarms cluster on legitimate hosts with sub-domains and digits (e.g. US military unit sites) and on abused suffixes (`.ga`).
+- The MLP and gradient boosting are **tied** in quality, and both are far ahead of the linear model.
+- HGB is more reproducible at the operating point: recall ±0.2 pp versus ±2.0 pp for the MLP.
+- The MLP is ≈9× faster than HGB at inference.
+
+**4. Regime shift.**
+
+- **Unseen DDoS tool (S1):** recall drops to 63 % (HGB) / 61 % (MLP) / 11 % (LR).
+- **Timing shift (S2, network 2× slower or faster):** the MLP is unaffected (recall 95.7 → 95.6 / 95.4 %). HGB loses 1.9 / 4.8 pp, mostly on slow DoS, Bot and PortScan. Timing augmentation recovers part of this loss.
+
+**5. Error analysis.** Most errors are class overlap in flow-statistics space, not a misplaced boundary:
+
+- missed attacks have only 41 % attack neighbours on average;
+- missed DDoS flows are connection attempts the victim never answered;
+- missed slowloris flows are the opening piece of the connection;
+- missed Bot flows are bare keep-alives.
+
+In addition, **43 % of HGB's false alarms are probably mislabelled traffic**: Bot C&C beacons from the infected hosts that continue after the labelled Bot capture ends, and are labelled BENIGN.
 
 ---
 
@@ -38,12 +59,16 @@ The MLP and gradient boosting are tied; both beat the linear model.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
-# data (not redistributed): https://archive.ics.uci.edu/dataset/967/phiusiil+phishing+url+dataset
-mkdir -p data/raw/phiusiil && unzip phiusiil+phishing+url+dataset.zip -d data/raw/phiusiil
+# data (not redistributed): CIC-IDS2017 -> "GeneratedLabelledFlows.zip" from https://www.unb.ca/cic/datasets/ids-2017.html
+unzip GeneratedLabelledFlows.zip && mkdir -p data/raw/cicids2017 && mv TrafficLabelling/*.csv data/raw/cicids2017/
 cd notebooks && for nb in 01 02 03 04; do jupyter nbconvert --to notebook --execute --inplace ${nb}_*.ipynb; done
 python ../tools/make_screenshots.py --lab   # optional: regenerate screenshots/
 ```
-Runtime on the M1 laptop: notebook 01 ≈ 2 min, 02 ≈ 4.5 min, 03 ≈ 9 min, 04 ≈ 1.5 min. The full dataset (57 MB CSV, 235,795 rows) fits easily into 8 GB RAM, so the **full dataset** is used and no subsampling was needed. Seeds: data split 42, models 42 / 1024 / 2026, perturbations 2026 / 7.
+
+- **Runtime on the M1 laptop:** notebook 01 ≈ 3.5 min, 02 ≈ 18 min, 03 ≈ 36 min, 04 ≈ 3.5 min.
+- **Memory:** the full dataset (2.83 M labelled flows) takes 2.7 GB in memory as float64 and fits into 8 GB RAM. We therefore use the **full dataset**; no subsampling was needed for training or evaluation.
+- **Hyper-parameter search:** to fit the compute budget, the search runs on a fixed-seed 30 % sample of whole training windows (Part B). It is always scored on the full validation split.
+- **Seeds:** data split 42; models 42 / 1024 / 2026.
 
 ![JupyterLab with the executed MLP notebook](screenshots/LAB-03-mlp.png)
 
@@ -51,136 +76,210 @@ Runtime on the M1 laptop: notebook 01 ≈ 2 min, 02 ≈ 4.5 min, 03 ≈ 9 min, 0
 
 ## Part A — Leakage-free data engineering & split audit (7 pts)
 
-### A.1 EDA and data-quality audit
+### A.1 Loading, shape and class counts (`notebooks/01`, A.1)
 
-| Check (raw file) | Value |
-|---|---|
-| Shape | 235,795 rows × 56 columns (50 numeric, 5 text, label) |
-| Classes | legitimate 134,850 (57.2 %) · phishing 100,945 (42.8 %) — note: original `label=1` means *legitimate*; we use **y = 1 for phishing** |
-| NaN / +Inf / −Inf cells | 0 / 0 / 0 |
-| Constant columns | 0 |
-| Near-constant (> 99 % one value) | 5: `IsDomainIP` 99.73 %, `HasObfuscation` / `NoOfObfuscatedChar` / `ObfuscationRatio` 99.79 %, `NoOfAmpersandInURL` 99.62 % |
-| Duplicate rows / duplicate URL strings / duplicate feature vectors | 0 / 425 / 808 (none with conflicting labels) |
+The eight CSVs contain 3,119,345 rows.
 
-The dataset is clean in the classical sense (no NaN/Inf), so the risk lies in *leakage*, not missing values. The pipeline nevertheless contains an ±Inf→NaN step and a median imputer fitted on train, so it stays safe on new data.
+- 288,602 rows of the Thursday-morning file are completely empty and are dropped, leaving **2,830,743 labelled flows × (78 flow features + 6 identifiers + Label)**.
+- Files are read as `cp1252`, because the Web-attack labels contain an en dash.
+- Timestamps use a 12-hour clock without AM/PM; hours 1–7 are shifted by +12 h.
 
-![Class balance and URL length](figures/A1_class_balance_url_length.png)
-
-### A.2 Leakage audit
-
-**Finding 1 — construction artefact (scheme, `www.`, path).**
-
-| Stored prefix | legitimate | phishing |
-|---|---|---|
-| `https://www.` | **100.00 %** | 2.43 % |
-| `https://` | 0 % | 46.31 % |
-| `http://www.` | 0 % | 38.93 % |
-| `http://` | 0 % | 12.34 % |
-| URL has a path or query | **0 %** | 28.22 % |
-| path is exactly `/` | **0 %** | 32.66 % |
-
-The one-line rule *"starts with `https://www.` ⇒ legitimate"* reaches ROC-AUC 0.988 with **zero false positives**. The legitimate URLs were evidently generated from a domain list (`"https://www." + domain`), not observed in traffic. Any feature that sees the scheme, `www.` or the path learns the collection procedure.
-
-![Prefix / path artefact](figures/A2_prefix_path_artefact.png)
-
-**Finding 2 — label-derived and identifier columns.** `URLSimilarityIndex` equals **100.00 for every legitimate URL** (phishing mean 49.6). It measures similarity to the list the legitimate class was drawn from, so it encodes the label (univariate AUC 0.996, PR-AUC 0.994 alone). `TLDLegitimateProb` and `URLCharProb` are corpus statistics computed on the whole labelled dataset, including future test rows. `FILENAME` is a crawl id: every legitimate id is ≤ 904,971, so *"id > 904,971 ⇒ phishing"* is 100 % precise and covers 54.7 % of phishing.
-
-**Finding 3 — page-content (HTML) features.** 29 columns (`LineOfCode`, `NoOfExternalRef`, `NoOfImage`, `NoOfJS`, `HasSocialNet`, `HasCopyrightInfo`, …) need the page to be fetched. They are therefore unavailable to a URL-only detector, and they mostly measure *homepages of popular sites vs. phishing kits* (univariate AUC up to 0.990).
-
-![Univariate AUC of all provided features](figures/A3_univariate_auc_provided_features.png)
-
-**Finding 4 — "too good to be true".** HistGradientBoosting on all 50 provided numeric features with a random row split: **PR-AUC 1.000000, ROC-AUC 1.000000, 0 errors / 70,739.**
-
-**Decision.** All 53 provided feature/identifier columns are **dropped** and two are **replaced**: the URL becomes a canonical host, and the TLD becomes a public suffix recomputed from that host. The full table with a reason per column is in `results/A_feature_decisions_provided.csv`.
-
-### A.3 Canonicalisation and leakage-free features
-
-`URL → lower-cased hostname, without scheme, port, path, query and leading "www."`. Examples: `https://www.uni-mainz.de` → `uni-mainz.de`; `http://www.f0519141.xsph.ru` → `f0519141.xsph.ru`.
-
-| Step | Count |
-|---|---|
-| Unique canonical hosts | 219,094 |
-| Hosts with conflicting labels (dropped) — compromised legitimate sites | 58 (159 rows) |
-| Duplicate-host rows removed (same label, first kept) | 16,600 |
-| **Clean unique hosts** | **219,036** (134,792 legitimate, 84,244 phishing) |
-
-From each host a **stateless** extractor (`src/phish/features.py`) computes 29 lexical features. Nothing is fitted on data, so the extractor cannot leak across splits. The feature groups are:
-* **structure:** host / sub-domain / SLD / suffix lengths, label counts, longest and average label length;
-* **composition:** hyphens, digits, digit ratios, longest digit run, alpha↔digit switches, vowel ratio, longest consonant run, Shannon entropy of host / SLD / sub-domain, non-ASCII, punycode, IP-literal;
-* **static knowledge:** suspicious words, brand name in a sub-domain, brand compounded into the SLD (e.g. `metamask-usa-walet`), URL shortener.
-
-The **public suffix** (e.g. `com`, `co.uk`, offline Public Suffix List snapshot) is one-hot encoded with a **train-only** vocabulary (top-29 + "infrequent"). `n_non_ascii` turned out constant on train and was dropped. That leaves **28 numeric + 30 one-hot = 58 model inputs**. Extraction costs **≈ 29 ms per 1,000 URLs**.
-
-Leakage re-check on the retained features (train only): the best single feature reaches univariate AUC **0.655** (`subdomain_len`), far from the 0.95 alarm line.
-
-![Univariate AUC of retained host features](figures/A5_univariate_auc_host_features.png)
-
-### A.4 Group-aware 70/15/15 split with zero overlap
-
-PhiUSIIL has no timestamps, so a chronological split is impossible. The URL analogue of a *session / capture key* is the **registered domain (eTLD+1)**. Many phishing URLs share one attacker domain (e.g. 393 URLs on `deliverylifesupport.com`), so a random row split would put siblings of one campaign into train and test.
-
-**Held-out scenario S1 (removed before splitting):** hosts on free hosting / site builders / serverless / IPFS / cloud storage / dynamic DNS. That is 27,787 hosts (27,785 phishing) from 50 platforms (`web.app`, `firebaseapp.com`, `repl.co`, `weeblysite.com`, `ipfs.io`, `duckdns.org`, …). The list is defined by infrastructure type, not by labels.
-
-**Split:** `StratifiedGroupKFold(n_splits=20, shuffle=True, random_state=42)` over registered domains; folds 0–13 → train, 14–16 → validation, 17–19 → test. Rows are never shuffled individually.
-
-| Split | Hosts | Registered domains | Phishing | Phishing share | Share of rows |
+| Label | Flows | % | Label | Flows | % |
 |---|---|---|---|---|---|
-| train | 133,876 | 122,691 | 39,522 | 0.2952 | 70 % |
-| val | 28,686 | 26,349 | 8,468 | 0.2952 | 15 % |
-| test | 28,687 | 26,361 | 8,469 | 0.2952 | 15 % |
+| BENIGN | 2,273,097 | 80.30 | Bot | 1,966 | 0.07 |
+| DoS Hulk | 231,073 | 8.16 | Web Attack – Brute Force | 1,507 | 0.05 |
+| PortScan | 158,930 | 5.61 | Web Attack – XSS | 652 | 0.02 |
+| DDoS | 128,027 | 4.52 | Infiltration | 36 | 0.001 |
+| DoS GoldenEye | 10,293 | 0.36 | Web Attack – SQL Injection | 21 | 0.001 |
+| FTP-Patator | 7,938 | 0.28 | Heartbleed | 11 | 0.0004 |
+| SSH-Patator | 5,897 | 0.21 | | | |
+| DoS slowloris | 5,796 | 0.20 | **ATTACK total** | **557,646** | **19.70** |
+| DoS Slowhttptest | 5,499 | 0.19 | imbalance | 1 : 4.1 | |
 
-**Proof of zero overlap:** shared registered domains and shared hosts for every pair of train/val/test, and every split vs. S1, are all **0** (9 checks, enforced by an `assert`).
+![Class counts and attack timeline](figures/A1_class_counts_attack_timeline.png)
 
-![Zero-overlap proof (notebook screenshot)](screenshots/A10-split.png)
+Every attack type is a **short burst on one day**. This is the key fact behind both the leakage risks and the split design: a random row split places flows of the same burst in train and in test.
 
-**Distribution shift between splits.**
-* Class balance is identical (29.52 %). The public-suffix mix is nearly identical: Jensen–Shannon divergence 0.0014 bits (val) and 0.0012 bits (test) over the top-30 suffixes + "other". The long tail differs, though: **113 test suffixes never occur in train** and fall into the "infrequent" bucket.
-* The largest Kolmogorov–Smirnov drift of any feature is 0.012 (`sld_entropy`).
-* Rare phishing sub-types (the analogue of rare attack classes) are spread across all splits but with small, uneven counts:
+### A.2 Data-quality audit (exact counts)
 
-| Sub-type (phishing count) | train | val | test |
+| Check | Count |
+|---|---|
+| NaN cells | **1,358** (all in `Flow Bytes/s`) |
+| +Inf / −Inf cells | **4,376** (`Flow Bytes/s` 1,509, `Flow Packets/s` 2,867) / 0 |
+| constant columns | **8** (bulk-rate counters, `Bwd PSH/URG Flags`) |
+| near-constant columns (top value > 99 %) | **4** (`Fwd URG Flags`, `RST`, `CWE`, `ECE Flag Count`) |
+| identical duplicate column | **1** (`Fwd Header Length.1` = `Fwd Header Length`) |
+| duplicate records (all columns incl. IDs and time) | 203 |
+| duplicate flow-feature vectors | 596,546 |
+| duplicate vector **with the same label** | **596,276** (21 %) |
+| vectors with conflicting labels | 270 (carried by 82,865 rows) |
+| rows with impossible negative durations / IATs / header lengths | 2,926 |
+
+NaN and ±Inf come from a division by a zero flow duration in CICFlowMeter. They are converted to NaN and imputed with the **train median**. Negative values are CICFlowMeter artefacts and are kept: the signed `log1p` transform handles them. `-1` in `Init_Win_bytes_*` means "not observed".
+
+### A.3 The naive pipeline is "too good to be true"
+
+The naive setup uses all flow features plus `Destination Port`, keeps duplicates, makes a random stratified row split on a 30 % sample and trains HistGradientBoosting:
+
+- **PR-AUC 0.999841, ROC-AUC 0.999958, 247 errors on 254,767 test flows**;
+- **23,920 test rows (9.4 %) are exact copies of training rows**.
+
+The model can read the victim's port, and flows of the same burst sit on both sides of the split. The rest of Part A removes these effects.
+
+### A.4 Leakage audit of the identifier columns → all dropped
+
+| Column | Rule | Share of ATTACK flows | Share of BENIGN flows |
 |---|---|---|---|
-| IP-address host | 95 | 37 | 25 |
-| punycode (IDN) host | 97 | 13 | 19 |
-| URL shortener | 9 | 1 | 3 |
-| brand in sub-domain | 411 | 70 | 69 |
-| brand compounded in SLD | 525 | 121 | 212 |
-| ≥ 2 sub-domain labels | 3,143 | 801 | 764 |
+| Source IP | == 172.16.0.1 (NAT of the attacker network) | **99.64 %** | 0.16 % |
+| Destination IP | == 192.168.10.50 (main victim) | **99.64 %** | 1.25 % |
+| Destination Port | == 80 | 68.7 % | 10.4 % |
 
-![Split shift](figures/A4_split_shift.png)
+**Time is just as revealing.** Using *the attack share of the flow's capture minute* as a score gives **ROC-AUC 0.9868**, so knowing only *when* a flow happened almost identifies attacks.
 
-### A.5 Train-only preprocessing
+- **Dropped from the inputs:** `Flow ID`, `Source IP`, `Source Port`, `Destination IP`, `Destination Port` and `Timestamp` all describe *where and when*, not *how the flow behaves*.
+- **Kept outside the feature matrix:** they are used only for grouping, auditing and error analysis.
 
-`ColumnTransformer`: numeric → ±Inf→NaN → **median imputer** → signed `log1p` → **StandardScaler**; suffix → one-hot. It is **fitted on train only**. After transformation the train features have mean 0.000 / std 1.000, while validation (−0.003 / 0.990) and test (0.000 / 1.015) differ slightly — evidence that the scaler was not refit on them. The fitted object is saved as `models/preprocessor.joblib`.
+### A.5 De-duplication and conflicting labels
 
-### A.6 Perturbed slices for Part D
+Flows are sorted by time, and the first occurrence of every (vector, label) pair is kept. Vectors with conflicting labels are removed completely, because no model can separate them. This happens **before** splitting, so an identical vector can never be in both train and test.
 
-**S2a / S2b** are copies of the *test* split in which every legitimate host (20,218) gets one realistic sub-domain: neutral (`mail`, `shop`, `docs`, `news`, …) for S2a and account-style (`login`, `account`, `secure`, `my`, …) for S2b. Phishing hosts are unchanged and the generator is seeded.
+Result: **2,233,927 clean flows**. PortScan shrinks from 158,930 to 1,851 unique flows (the scan repeats the same probe), and DoS Hulk loses 58,224 copies.
+
+### A.6 Sessions and the held-out scenario
+
+**`Flow ID` is not a session key.**
+
+- 62.0 % of flows (82.8 % of attack flows) re-use a Flow ID seen earlier. The NAT in front of the attacker recycles source ports within seconds.
+- CICFlowMeter cuts a long connection into several flows with the same Flow ID when its **120-s flow timeout** expires.
+- We define a flow as a *continuation* of a session iff an **earlier flow with the same Flow ID lasted ≥ 100 s and started ≤ 180 s before it**. 180 s is the 120-s timeout plus the 60-s timestamp resolution: all captures except Monday have minute-resolution timestamps.
+- We test against "an earlier long piece", not only the previous flow, because a short FIN tail in the same minute would otherwise break the chain.
+- SYN/FIN flags cannot be used instead: a SYN is counted in only ≈6 % of TCP flows.
+- Result: **161,526 continuation flows (7.2 %)**, 2,072,401 sessions (`src/ids/data.py: session_ids`).
+
+**Held-out scenario S1:**
+
+- The whole **Friday 15:30–17:02 capture** (LOIT DDoS + its benign background) is removed before splitting: 128,013 DDoS + 84,789 benign flows.
+- 344 flows of sessions that started earlier are dropped from S1.
+- No model sees this capture or the DDoS tool. Related DoS tools are in training.
+
+### A.7 Session-aware, time-blocked 70 / 15 / 15 split with zero overlap
+
+- **Group key** = the one-minute capture window in which a flow's *session* starts. Continuation pieces stay with their first window; this affects 7.70 % of flows, and none moves to another day.
+- `StratifiedGroupKFold(20, shuffle, seed 42)`, stratified on the attack type, assigns **whole groups** to folds: folds 0–13 → train, 14–16 → val, 17–19 → test. Rows are never shuffled individually.
+- The window length was chosen on the label mix only:
+
+| Window | Groups | Rows train/val/test % | Attack share train/val/test | Attack types present (of 13) |
+|---|---|---|---|---|
+| **1 min** | 2,361 | 67.8 / 15.1 / 17.1 | 0.111 / 0.100 / 0.075 | 13 / 12 / 11 |
+| 2 min | 1,184 | 70.3 / 14.0 / 15.7 | 0.116 / 0.039 / 0.102 | 13 / 11 / 12 |
+| 5 min | 477 | 70.0 / 13.9 / 16.0 | 0.105 / 0.031 / 0.156 | 13 / 6 / 9 |
+| 10 min | 242 | 67.4 / 18.6 / 14.1 | 0.069 / 0.275 / 0.041 | 11 / 10 / 7 |
+
+| Split | Flows | Groups | Sessions | Attacks | Attack share |
+|---|---|---|---|---|---|
+| train | 1,370,726 (67.8 %) | 1,338 | 1,257,763 | 151,866 | 11.1 % |
+| val | 304,868 (15.1 %) | 332 | 284,787 | 30,459 | 10.0 % |
+| test | 345,187 (17.1 %) | 691 | 322,723 | 25,897 | 7.5 % |
+| S1 (held-out) | 212,802 | 1 capture | 207,128 | 128,013 | 60.2 % |
+
+**Proof of zero overlap.** For all six pairs (train/val/test/S1) the number of shared time windows **and** shared sessions is 0, and `assert` passes (`results/A_zero_overlap_proof.csv`, screenshot `A10-split.png`).
+
+**Remaining limitation.** The session boundaries are inferred, because the timestamps have minute resolution.
+
+- 404,208 consecutive flows of the same 5-tuple lie in different splits. Their median gap is 32 min, so they are new connections on a re-used port, not one connection.
+- A stricter check finds **51,079 flows (2.29 %)** where a 60–100 s piece of the same 5-tuple started ≤ 180 s earlier in another split. These *could* be timeout cuts after an idle tail. Test scores for long-lived DoS connections may therefore be slightly optimistic.
+
+**Class-distribution shift between splits:**
+
+| Attack type | train | val | test | % of train | % of test |
+|---|---|---|---|---|---|
+| DoS Hulk | 129,941 | 25,577 | 17,197 | 9.48 | 4.98 |
+| DoS GoldenEye | 5,449 | 776 | 4,061 | 0.40 | **1.18** |
+| FTP-Patator | 4,113 | 963 | 857 | 0.30 | 0.25 |
+| DoS slowloris | 3,698 | 912 | 773 | 0.27 | 0.22 |
+| DoS Slowhttptest | 2,838 | 1,020 | 1,370 | 0.21 | 0.40 |
+| SSH-Patator | 2,238 | 510 | 471 | 0.16 | 0.14 |
+| PortScan | 1,064 | 147 | 640 | 0.08 | 0.19 |
+| Web Attack – Brute Force | 1,017 | 228 | 225 | 0.07 | 0.07 |
+| Bot | 994 | 222 | 201 | 0.07 | 0.06 |
+| Web Attack – XSS | 464 | 90 | 98 | 0.03 | 0.03 |
+| Infiltration | 26 | 6 | 4 | 0.002 | 0.001 |
+| Web Attack – SQL Injection | 13 | 8 | **0** | 0.001 | 0 |
+| Heartbleed | 11 | **0** | **0** | 0.001 | 0 |
+
+![Split class shift and windows](figures/A2_split_class_shift.png)
+
+11 of 13 attack types occur in every split, but the mix inside the attack class shifts:
+
+- test has fewer DoS Hulk flows and three times more GoldenEye;
+- **Heartbleed** (11 flows) is a *single* TLS connection cut by the timeout, so all of it stays in train;
+- **SQL injection** reaches val but not test.
+
+This is reported rather than "fixed": moving single flows of one session into test would be exactly the leakage the protocol forbids.
+
+**Feature drift.** Kolmogorov–Smirnov over the 65 kept features: max 0.054 train–val (`Fwd IAT Max`), max 0.062 train–test (`Idle Max`), median 0.034. The protocol-mix Jensen–Shannon divergence is ≤ 0.0006 bits. This is a small but real shift, concentrated in timing features.
+
+### A.8 Feature audit on train only — every column documented
+
+The full table is `results/A_feature_decisions.csv` (84 rows: column, decision, reason, train AUC).
+
+| Decision | Columns | Reason |
+|---|---|---|
+| dropped (6) | Flow ID, Source IP, Source Port, Destination IP, Destination Port, Timestamp | identify where/when, not behaviour (A.4) |
+| dropped (8) | Bwd PSH Flags, Bwd URG Flags, Fwd/Bwd Avg Bytes/Bulk, Packets/Bulk, Bulk Rate | constant on train |
+| dropped (1) | Fwd Header Length.1 | exact duplicate |
+| dropped (3) | Init_Win_bytes_forward, Init_Win_bytes_backward, min_seg_size_forward | TCP-stack / host fingerprint (below) |
+| kept (65 + 1) | packet counts, sizes, IATs, active/idle times, flag counts, rates; Protocol one-hot | behavioural flow statistics |
+
+**Fingerprint test (session/capture leakage inside the flow features).** For each attack type we take the most common value of a feature. We then compare the share of the attack's flows that carry this value with the share of benign flows that carry it.
+
+- 97 % of DoS Hulk flows carry `Init_Win_bytes_backward` = 235, against 0.18 % of benign flows.
+- 91 % of SSH-Patator flows carry 247.
+- 29200, the Linux default of the Kali attacker, appears as `Init_Win_bytes_forward` in 9 of 10 attack types.
+
+These values describe the **OS TCP stacks of the particular attacker and victim machines**, not the attack, so all three fields are dropped. Among the kept features **no single one exceeds the 0.95 univariate-AUC alarm line**; the strongest is `Fwd IAT Max` at 0.941.
+
+![Univariate AUC of features on train](figures/A3_univariate_auc_train.png)
+
+### A.9 Train-only preprocessing
+
+The pipeline is a `ColumnTransformer` saved to `models/preprocessor.joblib` and **fitted on train only**:
+
+- numeric columns: ±Inf → NaN → **median imputer** → signed `log1p` → **StandardScaler**;
+- `Protocol`: one-hot (TCP / UDP / other).
+
+Validation (mean −0.046 / std 0.977) and test (−0.045 / 1.002) deviate slightly from 0 / 1, which is the expected signature of a scaler that was not refit on them. The result is **68 model inputs**.
 
 ---
 
 ## Part B — Classical baselines & tuning (5 pts)
 
-Same 58 inputs and same splits; model selection uses **validation PR-AUC**. The operating threshold for *every* model follows one policy: **maximise recall subject to validation FPR ≤ 1 %**.
+Both baselines use the same splits, the same preprocessor and the same threshold policy as the MLP. The policy is to **maximise recall subject to validation FPR ≤ 0.1 %**, i.e. at most one false alarm per 1,000 benign flows. The search runs on a fixed-seed sample of 30 % of the training windows (385,430 flows, 401 whole groups) and is scored on the full validation split. Final models are refit on the full training split.
 
-**Logistic Regression** (`class_weight='balanced'`, L-BFGS). The grid over C is shown below. scikit-learn 1.10 renamed C to `alpha = 1/C`; the model is the same.
+**Logistic Regression** (`class_weight='balanced'`, L-BFGS). C was swept over 10⁻³ … 10⁴:
 
-| C | 0.001 | 0.01 | 0.1 | 1 | **10** | 100 |
-|---|---|---|---|---|---|---|
-| val PR-AUC | 0.7164 | 0.7489 | 0.7555 | 0.7575 | **0.7578** | 0.7578 |
+| C | 0.001 | 0.01 | 0.1 | 1 | **10** | 100 | 1000 | 10000 |
+|---|---|---|---|---|---|---|---|---|
+| val PR-AUC | 0.782 | 0.838 | 0.843 | 0.848 | **0.854** | 0.854 | 0.852 | 0.853 |
 
-**HistGradientBoosting** (`class_weight='balanced'`, early stopping on 10 % of *train*). Grid: learning_rate {0.05, 0.1, 0.2} × max_depth {4, 8, None} × min_samples_leaf {20, 100} × l2 {0, 1}, i.e. 36 fits in 214 s. Selected: **lr 0.2, max_depth 8, min_samples_leaf 20, l2 1.0** (val PR-AUC 0.7765, 134 trees). The top-10 configurations lie within 0.001.
+The optimum C = 10 lies inside the grid; above it the curve is flat (±0.003).
+
+**HistGradientBoosting** (`class_weight='balanced'`, internal early stopping):
+
+- **Stage 1:** factorial grid of learning rate {0.05, 0.1, 0.2} × max_depth {6, 12, None} × min_samples_leaf {20, 200} × L2 {0, 1} (36 fits, 397 s).
+- **Stage 2:** every parameter whose optimum sat on the edge of its range was stepped one value further (leaf 1000, L2 = 10).
+- **Selected:** lr 0.1, unlimited depth, leaf 200, L2 = 1, val PR-AUC 0.99292. The learning rate is interior. Both stage-2 steps score lower (0.99248 / 0.99241), so the optimum is not a grid-edge artefact.
 
 ![Baseline tuning](figures/B1_baseline_tuning.png)
 
-| Test (3 seeds) | PR-AUC | Recall | FPR | Threshold | Train time | Inference |
+**Final baselines on the full training split** (3 seeds; latency is the median of 5 batch predictions over the whole test split):
+
+| | Train (s) | Inference (ms / 1k) | Threshold | Test PR-AUC | Recall | FPR |
 |---|---|---|---|---|---|---|
-| LogReg | 0.7675 ± 0.0000 | 0.392 | 0.0068 | 0.914 | 0.58 ± 0.01 s | 0.021 ms / 1k |
-| HGB | 0.7798 ± 0.0008 | 0.436 | 0.0071 | 0.884–0.886 | 2.38 ± 0.21 s | 3.03 ± 0.39 ms / 1k |
+| LogReg (deterministic) | 47.9 ± 0.5 | 0.031 | 0.986 | 0.8172 | 0.379 | 0.13 % |
+| HGB seeds 42 / 1024 / 2026 | 77.6 / 62.6 / 53.2 | 11.7 / 7.0 / 8.8 | 0.72 / 0.75 / 0.76 | 0.9884 / 0.9920 / 0.9910 | 0.957 / 0.958 / 0.954 | 0.12–0.14 % |
 
-L-BFGS logistic regression is deterministic, so its std is 0 by construction. HGB's seed changes the internal early-stopping subsample. Latency is the median of 5 batch predictions over the whole test split on the same laptop.
-
-**What they rely on:** the number of sub-domain labels has by far the largest HGB permutation importance (Δ val PR-AUC 0.118). Next come suffix one-hots. In the LR coefficients, `.ga` +6.7, `.cf` +6.6, `.ml` +5.9, `.top` +4.4 and `.xyz` +3.6 point to phishing, while `.edu` −8.1, `.gov` −8.0, `.org.uk` −3.0 and `.org` −2.8 point to legitimate.
+**What the baselines rely on.** HGB permutation importance on validation ranks `Fwd Header Length` (Δ PR-AUC 0.049) first, then `Bwd Packet Length Mean` (0.011), `Fwd IAT Min` and `Bwd Header Length`. These are behaviour statistics, not identifiers. The largest LR coefficients are on correlated timing and size features with opposite signs (`Idle Min` −40, `Packet Length Variance` −38), which shows that the linear model fights collinearity.
 
 ![Baseline importance](figures/B2_baseline_importance.png)
 
@@ -188,62 +287,70 @@ L-BFGS logistic regression is deterministic, so its std is 0 by construction. HG
 
 ## Part C — PyTorch MLP: design, imbalance handling and calibration (7 pts)
 
-### C.1 Architecture (`src/phish/mlp.py`, custom `nn.Module`)
+### C.1 Architecture (`src/ids/mlp.py`, custom `nn.Module`, 80,577 parameters)
 
-```
-Linear(58→128) → BatchNorm1d → GELU → Dropout(0.2)
-→ 2 × ResidualBlock:  x + Dropout( Linear(GELU(LayerNorm( Linear(GELU(LayerNorm(x))) ))) )
-→ LayerNorm → Linear(128→32) → GELU → Dropout → Linear(32→1)        # 79,297 trainable parameters
-```
-This gives 6 hidden linear layers with GELU, BatchNorm1d + LayerNorm, and Dropout.
+`Linear(68→128) → BatchNorm1d → GELU → Dropout(0.2)` → **2 pre-activation residual blocks** `x + Dropout(Linear(Dropout(GELU(LN(Linear(GELU(LN(x))))))))` → `LayerNorm → Linear(128→32) → GELU → Dropout → Linear(32→1)`.
 
-**Justified architectural choices:**
-1. **Pre-activation residual blocks.** The identity path keeps gradients well-conditioned through the deeper stack. The network starts as a near-shallow model and only adds depth where it helps, which matters on noisy tabular data with weak individual features.
-2. **Cosine-annealing LR schedule.** Large steps early and fine steps late give smoother convergence and pair naturally with early stopping.
+This gives 6 hidden linear layers with GELU, both BatchNorm1d and LayerNorm, and Dropout. We justify and ablate two explicit choices:
 
-**Imbalance handling.** Class weight `pos_weight = n_neg / n_pos = 2.387` is computed on train only. It is used in `BCEWithLogitsLoss(pos_weight=…)` or in a **focal loss** (γ = 2) with the same α; the loss is a tuned option. **AdamW** with lr and weight_decay tuned on validation. **Early stopping** on validation PR-AUC (patience 6) with **best-checkpoint restoration** (`copy.deepcopy(state_dict)` → `load_state_dict`). Training runs on CPU, 4 threads, batch size 2,048.
+1. **Residual connections.** The identity path keeps gradients well-conditioned. It lets the network start close to a shallow model and refine it, which helps with heavy-tailed flow statistics.
+2. **Cosine-annealing learning rate.** Large steps early and small steps late give smoother late epochs, which suits early stopping.
 
-### C.2 Tuning (validation PR-AUC, seed 42)
+**Imbalance:** `BCEWithLogitsLoss(pos_weight = n_neg/n_pos = 8.03)`, computed on train only; **focal loss** (γ = 2, same class weight) is a tuning option.
+**Optimiser:** AdamW.
+**Early stopping:** on validation PR-AUC, patience 6, restoring the **best-epoch checkpoint**.
 
-The grid is lr {3e-4, 1e-3, 3e-3, 1e-2} × weight_decay {1e-4, 1e-2} × loss {weighted BCE, focal}: 16 runs, 380 s. Selected: **lr = 1e-2, weight_decay = 1e-4, focal loss** (val PR-AUC 0.7751). All 16 runs lie within 0.006. The best four (lr 3e-3 and 1e-2) lie within 0.0005, so the optimum is a plateau rather than a grid-edge artefact. Weight decay changes PR-AUC by at most 0.0005.
+### C.2 Tuning on validation PR-AUC (seed 42, 24 runs, 15 min)
+
+The grid is lr {3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1} × weight decay {1e-4, 1e-2} × loss {weighted BCE, focal}. **Selected: lr 1e-2, weight decay 1e-2, weighted BCE** (val PR-AUC 0.99005).
+
+- The learning rate is interior. At 3e-2 all four runs are worse. At 1e-1 two runs collapse (PR-AUC 0.100 = predicting the prior, and 0.819). At 3e-4 every run is still improving at the 15-epoch cap.
+- The nine best configurations lie within 0.001, about the seed-to-seed spread.
+- Weighted BCE beats focal loss at 4 of 6 learning rates: with ≈10 % attacks and a class weight, focusing on hard examples gives nothing extra.
 
 ![MLP tuning](figures/C1_mlp_tuning.png)
 
-### C.3 Learning curves and multi-seed training
+### C.3 Final training × 3 seeds and learning curves
 
-| Seed | Best epoch (of run) | Val PR-AUC | Locked threshold | Train time | Test PR-AUC |
-|---|---|---|---|---|---|
-| 42 | 24 (30) | 0.7749 | 0.716 | 24.7 s | 0.7811 |
-| 1024 | 29 (35) | 0.7741 | 0.698 | 28.7 s | 0.7809 |
-| 2026 | 25 (31) | 0.7753 | 0.692 | 25.1 s | 0.7808 |
+| Seed | Best epoch / run | Val PR-AUC | Threshold | Train (s) | Test PR-AUC | Test recall | Test FPR |
+|---|---|---|---|---|---|---|---|
+| 42 | 21 / 27 | 0.99793 | 0.941 | 233 | 0.9914 | 0.967 | 0.117 % |
+| 1024 | 23 / 29 | 0.99798 | 0.946 | 245 | 0.9919 | 0.970 | 0.118 % |
+| 2026 | 10 / 16 | 0.99707 | 0.939 | 137 | 0.9897 | 0.934 | 0.132 % |
 
 ![Learning curves](figures/C2_mlp_learning_curves.png)
 
-Training loss keeps falling while validation PR-AUC plateaus. Early stopping restores the best epoch (dotted lines), so the late epochs, where the model starts to overfit, are discarded.
+- **Training loss** falls smoothly (≈0.10 → 0.023).
+- **Validation loss** is noisy (spike to 0.147 at epoch 4, seed 2026) and reaches its minimum together with the validation PR-AUC peak.
+- **After the peak** validation PR-AUC stops improving while training loss keeps falling. Early stopping cuts this off and restores the best epoch (dotted line).
+- **Seed 2026** stopped at epoch 10 and is 3.5 pp worse in recall. The MLP's ranking is stable (PR-AUC ±0.001), but its operating point is not.
 
-### C.4 Ablation (seed 42, validation)
+### C.4 Ablation (seed 42, full train, validation)
 
-| Variant | Val PR-AUC | Best epoch | Val recall @ FPR ≤ 1 % |
+| Variant | Val PR-AUC | Recall @ FPR ≤ 0.1 % | Best epoch |
 |---|---|---|---|
-| **final** (residual + cosine + class weight) | **0.7749** | 24 | 0.447 |
-| no residual connections | 0.7744 | 19 | 0.449 |
-| constant LR (no cosine) | 0.7743 | 20 | 0.444 |
-| no class weighting | 0.7731 | 21 | 0.436 |
-| no dropout | 0.7758 | 12 | 0.445 |
+| **final (residual + cosine + class weight + dropout)** | 0.99793 | 0.9684 | 21 |
+| no residual connections | 0.99746 | 0.9628 | 16 |
+| constant LR (no cosine) | 0.99730 | 0.9628 | 13 |
+| no class weighting (pos_weight = 1) | 0.99764 | 0.9625 | 17 |
+| no dropout | 0.99806 | 0.9685 | 17 |
 
-Class weighting matters most (+0.0018 PR-AUC, +1.2 pp recall at the operating point). Residual connections and cosine annealing add +0.0005 / +0.0006 PR-AUC, which is within seed noise. Without dropout the model peaks at epoch 12 and then overfits. On 28 lexical host features the **architecture matters far less than the representation** (Part D).
+Removing the residual connections, the cosine schedule or the class weight each costs ≈0.6 pp recall at the operating point, and each variant plateaus earlier. Removing dropout changes nothing measurable: with 1.37 M flows and 80k parameters the network is not over-fitting, so dropout is kept only as a cheap safeguard. Each effect is about one seed-to-seed standard deviation (≈0.0005 PR-AUC). The design choices help modestly and consistently; the representation matters more.
 
 ### C.5 Operating threshold — swept on validation, then locked
 
-| Operating point (val, seed 42) | Threshold | Precision | Recall | FPR | F1 |
-|---|---|---|---|---|---|
-| **Selected: max recall s.t. FPR ≤ 1 %** | **0.716** | 0.950 | 0.447 | **0.0098** | 0.608 |
-| F1-optimal | 0.531 | 0.796 | 0.580 | 0.062 | 0.671 |
-| naive 0.5 | 0.500 | 0.726 | 0.620 | 0.098 | 0.669 |
+**Policy:** maximise recall subject to validation FPR ≤ 0.1 %. The validation split has 274k benign flows; a 1 % budget would mean ≈2,700 false alarms for 2.5 pp more recall.
 
-A 1 % false-alarm budget (1 alert per 100 legitimate hosts) is a realistic SOC constraint. The F1-optimal point would catch 13 pp more phishing but at **6× the false-alarm rate**, and the default 0.5 cut-off at 10×. Each model's threshold is locked from validation and never re-tuned on test or shift data.
+| Operating point (val, seed 42) | Threshold | Precision | Recall | FPR | False alarms | Missed attacks |
+|---|---|---|---|---|---|---|
+| **selected: max recall s.t. FPR ≤ 0.1 %** | **0.941** | 0.992 | 0.968 | 0.083 % | **229** | 963 |
+| F1-optimal | 0.698 | 0.984 | 0.985 | 0.176 % | 482 | 454 |
+| naive 0.5 | 0.500 | 0.973 | 0.989 | 0.308 % | 844 | 324 |
+| FPR budget 1 % | 0.216 | 0.919 | 0.994 | ≈1 % | 2,666 | 197 |
 
 ![Threshold selection](figures/C3_threshold_selection.png)
+
+The threshold is locked and is never re-tuned on test or shift data. The same policy is used for LR and HGB.
 
 ---
 
@@ -251,116 +358,206 @@ A 1 % false-alarm budget (1 alert per 100 legitimate hosts) is a realistic SOC c
 
 ### D.1 Multi-seed evaluation (held-out test, mean ± std, seeds 42 / 1024 / 2026)
 
-| Model | PR-AUC | ROC-AUC | Precision | Recall | Macro F1 | Weighted F1 | FPR @ val-thr | Train time (s) | Inference (ms / 1k) | Params |
+| Model | PR-AUC | ROC-AUC | Precision | Recall | Macro F1 | Weighted F1 | FPR @ val-thr | Train (s) | Inference (ms / 1k) | Trainable params |
 |---|---|---|---|---|---|---|---|---|---|---|
-| LogReg | 0.7675 ± 0.0000 | 0.8286 ± 0.0000 | 0.9600 ± 0.0000 | 0.3915 ± 0.0000 | 0.7199 ± 0.0000 | 0.7869 ± 0.0000 | 0.0068 ± 0.0000 | 0.58 ± 0.01 | 0.021 ± 0.000 | 59 |
-| HGB | 0.7798 ± 0.0008 | 0.8367 ± 0.0005 | 0.9624 ± 0.0012 | 0.4357 ± 0.0009 | 0.7453 ± 0.0007 | 0.8049 ± 0.0005 | 0.0071 ± 0.0002 | 2.38 ± 0.21 | 3.03 ± 0.39 | trees |
-| **MLP** | **0.7809 ± 0.0001** | **0.8389 ± 0.0004** | 0.9620 ± 0.0020 | 0.4327 ± 0.0079 | 0.7436 ± 0.0042 | 0.8036 ± 0.0029 | 0.0072 ± 0.0005 | 26.16 ± 2.22 | 0.80 ± 0.00 | 79,297 |
+| LogReg | 0.8172 ± 0.0000 | 0.9770 ± 0.0000 | 0.9598 ± 0.0000 | 0.3785 ± 0.0000 | 0.7588 ± 0.0000 | 0.9424 ± 0.0000 | 0.0013 ± 0.0000 | 47.9 ± 0.5 | 0.031 ± 0.000 | 69 |
+| HGB | 0.9905 ± 0.0019 | 0.9987 ± 0.0003 | 0.9841 ± 0.0015 | 0.9561 ± 0.0020 | 0.9837 ± 0.0006 | 0.9955 ± 0.0002 | 0.0013 ± 0.0001 | 64.5 ± 12.3 | 9.19 ± 2.36 | 343 trees / 10,633 leaves |
+| **MLP** | **0.9910 ± 0.0012** | 0.9986 ± 0.0003 | 0.9845 ± 0.0014 | 0.9572 ± 0.0200 | 0.9841 ± 0.0059 | 0.9956 ± 0.0016 | 0.0012 ± 0.0001 | 205.0 ± 59.6 | 1.01 ± 0.01 | **80,577** |
 
-Shared feature extraction (URL → host → 28 features) costs ≈ 29 ms per 1,000 URLs for every model.
+L-BFGS logistic regression is deterministic, so its std is 0 by construction.
 
 ![Multi-seed benchmark](figures/D1_multiseed_benchmark.png)
-![Test PR curves](figures/D2_test_pr_curves.png)
 
-**Reading.** The MLP and HGB are tied on PR-AUC (the gap is about one HGB std). Both beat LR by ≈ 0.013 PR-AUC and ≈ 4 pp recall at the same ≈ 0.7 % FPR. The MLP is the most stable across seeds, trains 10× slower than HGB but scores 4× faster.
+- **MLP vs HGB:** tied on every quality metric, with the differences well inside one std.
+- **Stability:** HGB is more stable at the operating point (recall std 0.002 vs 0.020).
+- **Cost:** the MLP costs ≈3× more training time on CPU but is ≈9× cheaper at inference.
+- **LR:** ranks flows reasonably (ROC-AUC 0.977) but finds only 38 % of attacks at the strict budget.
 
-**Base-rate check (Bayes' rule with test recall/FPR).** Alert precision falls from 0.96 at the dataset's 29.5 % prevalence to 0.87 at 10 %, **0.38 at 1 %** and **0.06 at 0.1 %**, almost equally for all three models. A host-lexical model is a *triage* signal, not a stand-alone blocker.
+**Base-rate check (Bayes).** At the test prevalence of 7.5 %, alerts are 96–98 % precise. If only 1 flow in 1,000 were malicious, 56 % of HGB/MLP alerts and 77 % of LR alerts would be false. Flow-level detection is a triage signal.
 
 ### D.2 Regime-shift stress test
 
-| Model | PR-AUC test | PR-AUC S1 | Recall test | **Recall S1** | FPR test | **FPR S2a** | **FPR S2b** | PR-AUC S2b |
-|---|---|---|---|---|---|---|---|---|
-| LogReg | 0.768 | 0.999 | 0.392 | 0.976 | 0.007 | **0.431** | 0.651 | 0.389 |
-| HGB | 0.780 | 0.999 | 0.436 | 0.979 | 0.007 | **0.624** | 0.726 | 0.436 |
-| MLP | 0.781 | 0.999 | 0.433 | 0.982 | 0.007 | **0.645** | 0.767 | 0.414 |
+- **S1 — unseen attack scenario:** the held-out Friday-afternoon LOIT DDoS capture (A.6).
+- **S2 — perturbed timing:** the test flows as seen on a **2× slower** network (durations, IATs, active/idle times ×2, per-second rates ÷2) or a **2× faster** one (×0.5). Packet counts and sizes are unchanged.
 
-S1 recall per infrastructure category:
-
-| S1 category | n | LogReg | HGB | MLP |
-|---|---|---|---|---|
-| serverless / PaaS | 17,838 | 0.993 | 0.976 | 0.973 |
-| site builders | 7,077 | 0.995 | 1.000 | 1.000 |
-| IPFS gateways | 1,438 | 0.994 | 0.995 | 0.996 |
-| cloud storage | 855 | 1.000 | 1.000 | 1.000 |
-| **dynamic DNS** | 577 | **0.137** | 0.739 | **0.961** |
+| Model | PR-AUC test | PR-AUC S1 | PR-AUC S2 slow | PR-AUC S2 fast | Recall test | **Recall S1 (unseen DDoS)** | Recall S2 slow | Recall S2 fast | FPR S1 | FPR S2 slow / fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| LogReg | 0.817 | 0.942 | 0.824 | 0.810 | 0.379 | **0.105** | 0.410 | 0.347 | 0.45 % | 0.14 / 0.12 % |
+| HGB | 0.991 | 0.956 | 0.989 | 0.981 | 0.956 | **0.628** | 0.937 | 0.908 | 0.27 % | 0.18 / 0.09 % |
+| MLP | 0.991 | 0.924 | 0.991 | 0.990 | 0.957 | **0.613** | 0.956 | 0.954 | 0.13 % | 0.13 / 0.15 % |
 
 ![Regime shift](figures/D3_regime_shift.png)
 
-* **S1 (unseen infrastructure) looks *easier* than the test split.** This is not robustness. Every platform phishing host has a sub-domain (`xyz.web.app`), and the models learned *"sub-domain ⇒ phishing"*. The informative slice is **dynamic DNS** (`*.duckdns.org`). There the linear model collapses to 14 % recall: its additive score cannot overrule the strongly "legitimate" `.org` weight. HGB recovers 74 % and the MLP **96 %**, because both represent the *sub-domain × suffix* interaction.
-* **S2 exposes the shortcut.** One realistic sub-domain on legitimate hosts multiplies FPR by **95–107×**. Degradation grows with model flexibility (LR 43 % < HGB 62 % < MLP 65 % for neutral sub-domains). The linear model degrades most gracefully and the MLP least.
-**Mitigation probe (HGB).** 30 % of legitimate *training* hosts receive a sub-domain from a vocabulary *disjoint* from S2 (`www2`, `web`, `careers`, `wiki`, …):
+**S1, unseen DDoS tool:** every model loses about a third of its recall. The threshold locked on known attacks misses 37–39 % of the new tool, while the FPR on the capture's benign traffic stays ≤ 0.45 %. PR-AUC drops most for the MLP (0.991 → 0.924, ±0.031 over seeds) and least for HGB (→ 0.956).
 
-| HGB | PR-AUC test | Recall test | FPR test | Recall S1 | FPR S2a | FPR S2b |
-|---|---|---|---|---|---|---|
-| original training data | 0.780 | 0.435 | 0.007 | 0.982 | 0.624 | 0.736 |
-| + sub-domain augmentation | 0.741 | 0.396 | 0.009 | 0.965 | **0.053** | **0.195** |
+**S2, timing shift:** the **MLP degrades most gracefully**: PR-AUC 0.991 → 0.991 / 0.990 and recall −0.1 / −0.3 pp. HGB loses 1.9 / 4.8 pp of recall, concentrated on timing-defined attacks (seed 42):
 
-The robust model scores *lower* on the biased in-distribution test split (−0.038 PR-AUC) but is far safer on realistic legitimate traffic. This is the central trade-off of the work.
+| HGB recall | test | slower | faster | | MLP recall | test | slower | faster |
+|---|---|---|---|---|---|---|---|---|
+| DoS Slowhttptest | 0.83 | **0.33** | **0.36** | | DoS Slowhttptest | 0.97 | 0.91 | 0.97 |
+| Bot | 0.82 | 0.60 | 0.56 | | Bot | 0.62 | 0.58 | 0.82 |
+| DoS slowloris | 0.73 | 0.53 | 0.74 | | DoS slowloris | 0.82 | 0.82 | 0.82 |
+| PortScan | 0.99 | 0.99 | **0.82** | | PortScan | 0.99 | 0.99 | 0.99 |
+| DoS GoldenEye | 0.92 | 0.95 | 0.82 | | SSH-Patator | 0.97 | 0.97 | 0.90 |
+
+The trees rely on axis-aligned splits on exact durations and inter-arrival times, and a ×2 rescaling moves flows across those split points. After `log1p`, the same rescaling is roughly a constant shift of each timing input, which the MLP's smooth function absorbs.
+
+**Mitigation probe.** HGB was retrained with 30 % extra training flows whose timing was rescaled by ×1.5 or ×1/1.5. These factors are deliberately different from the S2 factors.
+
+- Recall on the slower network rises 92.4 → 94.3 %, on the faster one 90.7 → 91.7 %.
+- The S2 FPRs drop (0.20 → 0.11 %, 0.11 → 0.07 %).
+- Test PR-AUC improves slightly (0.9884 → 0.9911).
+- S1 is unchanged (63 %): augmentation helps against the shift it simulates, not against a new tool.
 
 ### D.3 Error analysis
 
+**Confusion matrices and per-type detection** (test, seed 42, locked thresholds):
+
 ![Confusion matrices](figures/D4_confusion_matrices.png)
 
-Per-sub-type behaviour on test (seed 42): phishing with **no sub-domain on `.com`** is almost never caught (recall 0.03–0.07, 2,821 hosts). IP-address, punycode and brand-in-sub-domain hosts are caught 100 %. Legitimate hosts *with* sub-domains have an FPR of 0.18–0.21, versus 0.002 for bare `.com` hosts.
+| Attack type (test n) | LR | HGB | MLP |
+|---|---|---|---|
+| DoS Hulk (17,197) | 0.47 | 0.99 | 0.98 |
+| DoS GoldenEye (4,061) | 0.29 | 0.92 | **0.95** |
+| DoS Slowhttptest (1,370) | 0.18 | 0.83 | **0.97** |
+| FTP-Patator (857) | 0.00 | 1.00 | 1.00 |
+| DoS slowloris (773) | 0.30 | 0.73 | **0.82** |
+| PortScan (640) | 0.08 | 0.99 | 0.99 |
+| SSH-Patator (471) | 0.00 | 0.97 | 0.97 |
+| Web Attack – Brute Force (225) | 0.00 | 0.92 | 0.92 |
+| Bot (201) | 0.00 | **0.82** | 0.62 |
+| Web Attack – XSS (98) | 0.00 | 0.98 | 0.97 |
+| Infiltration (4) | 0.00 | 0.50 | 0.00 |
+| BENIGN (319,290) → FPR | 0.13 % | 0.14 % | 0.12 % |
 
-**Feature geometry.** For each test host we inspect its 10 nearest *training* neighbours in the 58-d input space. TP hosts have on average 95 % phishing neighbours, FN only **29 %**, FP **88 %**, TN 17 %. Missed phishing sits inside the legitimate cloud, and false alarms sit inside the phishing cloud (PCA view below). These errors come from class overlap in the representation, not from a misplaced boundary. With 70 % legitimate training data the posterior in overlapping regions is legitimate-dominated, and class weighting only shifts the threshold, not the geometry.
+**Feature geometry.** For a 40k test sample (all errors included) we found the 10 nearest training flows in the standardised input space and measured the share that are attacks. For HGB:
 
-![Error geometry](figures/D5_error_geometry_pca.png)
+| Outcome | Mean share of attack neighbours | Median |
+|---|---|---|
+| true positives | 90 % | 100 % |
+| **missed attacks (FN)** | **41 %** | 20 % |
+| **false alarms (FP)** | **55 %** | 60 % |
+| true negatives | 0.3 % | 0 % |
 
-**Case 1 — rare/low-signal phishing missed as legitimate.** 4,590 of 8,469 test phishing hosts (54 %) are missed by *all three* models. 96 % of them have no sub-domain, 57 % are `.com`, and their median length / SLD length / entropy / vowel ratio are *identical* to legitimate hosts. Examples (defanged) include `ban[.]org[.]uk`, `daiichi-gakki[.]co[.]jp`, `salas[.]co[.]uk` and `ganeshfestivalusa[.]org`, with all scores ≤ 0.2. These are ordinary institutional names: **compromised legitimate websites** whose *path* hosted the phishing kit. After canonicalisation the label describes a path the host-only model cannot see. No boundary over host-lexical features can separate them, and the dataset's construction bias (legitimate class without paths) makes path features unusable. Detecting them requires other evidence: path tokens sampled from *both* classes, page content, domain age / WHOIS, or passive DNS.
+![Error geometry](figures/D6_error_geometry_pca.png)
 
-**Case 2 — legitimate hosts raising false alarms.** 138 legitimate test hosts are flagged by ≥ 2 models. 78 % carry a sub-domain (vs 2.9 % of legitimate test hosts) and 23 % contain digits (vs 2.8 %); their mean phishing-neighbour fraction is 0.89. The largest cluster is **US military unit sites** (`26thmeu[.]marines[.]mil`, `c7f[.]navy[.]mil`: sub-domain + digit/letter mix + rare suffix). `gouvernement[.]ga` is flagged because `.ga` was a free, heavily abused suffix with a strongly "phishing" one-hot weight. The models learn **suffix reputation** and the **sub-domain artefact** from imbalanced, biased training data, and legitimate hosts sharing those surface traits are over-flagged.
+Errors live where the classes **overlap** in flow-statistics space. With 89 % benign training flows and an FPR ≤ 0.1 % constraint, a model must resolve that overlap in favour of BENIGN.
 
-**Case 3 — MLP and HGB disagree.** The two models disagree on 330 test hosts (1.2 %): 190 MLP-only alarms (81 % truly phishing) and 140 HGB-only alarms (76 %).
-* *HGB-only:* digit-heavy names (`mps183752[.]com`, `9[.]nit[.]pw`; 1.3 digits vs 0.3 overall) and `.com.ua` / `.bz` / `.ru`. An axis-aligned split on `n_digits` or on a single suffix one-hot flips the decision once crossed.
-* *MLP-only:* several weak cues combined (hyphens, suspicious words 0.16 vs 0.02, `.info` / `.biz`) and URL shorteners (`ow[.]ly`, `rebrand[.]ly`). The MLP's smooth boundary accumulates moderate evidence that no single tree split would act on.
-* *Response probe* (median legitimate host, only the sub-domain count varied): HGB **jumps** from 0.36 to 0.98 at the first sub-domain, while the MLP rises **smoothly** 0.43 → 0.81 → 0.86 → 0.90 → 0.93 → 0.95. The shapes of the decision functions differ, but both encode the same artefact.
+#### Case 1 — rare / low-support attacks missed as BENIGN
 
-![Model response](figures/D6_model_response_subdomains.png)
+- **Bot** (994 training flows, 0.07 % of train). HGB misses 37 of 201 flows, the MLP 77.
+  - The flows HGB misses are **one tiny packet each way within 25 µs**: bare TCP keep-alives with no C&C content.
+  - The detected Bot flows are 4 + 3-packet HTTP polls.
+  - 98 % of the missed flows' training neighbours are benign, so they are indistinguishable from benign keep-alives.
+- **DoS slowloris** (3,698 training flows). HGB misses 212 of 773, the MLP 142.
+  - Missed flows are the **opening 0.5-s piece** of a connection: 4 + 2 packets and a 231-byte partial HTTP header, which looks like an ordinary request.
+  - The detected flows are the ≈100-s pieces in which the tool dribbles 8-byte header lines.
+  - Only 0.3 % of the missed flows' neighbours are slowloris: the attack is only visible in its later, *slow* pieces.
+- **Infiltration** (26 training flows, 4 in test). HGB finds 2, the MLP none. These are ≈1-min interactive sessions without a distinctive size or rate. With four test flows, every flow moves recall by 25 pp, so this estimate is unreliable by nature.
+
+#### Case 2 — benign traffic that raises false alarms
+
+HGB raises 444 false alarms on 319,290 benign test flows (FPR 0.14 %), the MLP 373. They are **not** one high-volume benign burst: HGB's alarms fall into 178 different one-minute windows, and the ten busiest windows hold only 16 % of them (MLP: 172 windows, 20 %). Two groups explain them.
+
+1. **Probable label noise: 192 of 444 HGB alarms (43 %).**
+    - All 192 go from one of the five Bot-infected hosts (192.168.10.5 / 8 / 9 / 14 / 15) to the **Bot C&C server 205.174.165.73:8080**. This is the same host pair the labelled Bot traffic uses.
+    - The `Bot` label stops when the Friday-morning capture file ends (12:59). The infected hosts keep beaconing in the afternoon file, where the same traffic is labelled BENIGN: 197 test flows, plus 330 in train.
+    - The nearest training neighbours of these flows are Bot flows, so these alarms are most likely correct detections of mislabelled traffic. This is consistent with the labelling problems reported for CIC-IDS2017 by Engelen et al. (2021).
+    - Counted as Bot, HGB's test FPR would be **0.079 %** instead of 0.139 %.
+    - The MLP flags only 12 of them: it evidently learned the 330 mislabelled training flows as benign, while HGB keeps treating the pattern as Bot. Part of the MLP's apparent FPR advantage on this test set therefore comes from fitting label noise.
+2. **Unanswered or abandoned connections.**
+    - The typical HGB alarm lasts ≈1 s, with 3 forward and 1 backward packet and **no payload**.
+    - The non-C&C alarms go mostly to HTTPS (443) and HTTP (80), and their nearest training neighbours are DoS Hulk and Slowhttptest flows.
+    - In flow statistics, a failed benign connection is the same object as a half-open DoS connection.
+    - The MLP's alarms are even more concentrated on HTTPS (67 % of its alarms vs 25 % of benign traffic).
+
+#### Case 3 — the MLP and the trees disagree
+
+HGB and the MLP disagree on 1,254 test flows (0.36 %). The most disputed type is **DoS GoldenEye**: 176 flows are detected only by the MLP and 29 only by HGB. GoldenEye is 0.40 % of train but 1.18 % of test.
+
+- **Not ambiguous:** 99.7 % of the 176 MLP-only flows' training neighbours are GoldenEye.
+- **What they are:** 8-s connections with 2 forward packets, no answer and no payload.
+- **How HGB scores them:** their median gets 0.005 from HGB. With zero payload and no response, such a flow most likely lands in tree leaves dominated by benign half-open connections. The trees decide on a few features, while the MLP reflects proximity in all 68 dimensions.
+
+A **response probe** along the straight line from the median benign training flow to the median MLP-only GoldenEye flow shows the two decision functions:
+
+- the MLP rises smoothly (largest step 0.07) and crosses its threshold at α = 0.50;
+- HGB moves in 13 discrete jumps (largest 0.22) and never reaches its threshold.
+
+The 167 GoldenEye flows missed by both models have only 1.9 % attack neighbours: genuine overlap.
+
+![Disagreement probe](figures/D7_model_disagreement_probe.png)
+
+#### Case 4 — the unseen DDoS tool through the same lens
+
+- **Detected DDoS flows** have 59 % attack neighbours; their nearest training flow is PortScan or DoS Hulk.
+- **Missed DDoS flows** have 15 %, and for **77 % of them the single nearest training flow is benign**.
+- **What the missed flows are:** ≈6-s attempts with 5 forward packets and **no backward packet**, which the overloaded victim never answered. Such a flow carries no attack content in its statistics.
+- **What the detected flows are:** the server's ≈2.3 kB answers, which resemble DoS Hulk.
+- **Same flows for both models:** HGB and the MLP fail on the same flows (recall 0.632 vs 0.633). The limit is the per-flow representation, not the model.
 
 ---
 
 ## Discussion, limitations and future work
 
-* **The leakage audit is the main contribution.** On PhiUSIIL a near-perfect score is trivially available and meaningless. After removing the artefacts, a URL-host-only detector reaches PR-AUC ≈ 0.78 and catches ≈ 43 % of phishing at a 1 % FPR budget. This number is honest but modest.
-* **Remaining bias.** The legitimate class consists only of registered-domain homepages of popular sites. Even the canonical-host view inherits the sub-domain gap (Part D.2), and the in-distribution test split still rewards it.
-* **Not done / limitations.** There is no temporal split because the data has no timestamps. A cross-dataset test on the *Web page phishing detection* set (Hannousse & Yahiouche, Mendeley Data 2021) was planned, but the download is protected by a bot check that we did not circumvent. Only HGB was retrained for the mitigation probe.
-* **Future work:** character-level CNN/Transformer on host strings, training data with real legitimate deep links and sub-domains, combining URL with WHOIS / DNS / certificate features, and conformal or calibrated thresholds for drifting prevalence.
+* **The protocol is the main contribution.** The naive pipeline reports PR-AUC 0.99984. Our protocol removes duplicates, identifiers, fingerprints and burst sharing. It still gives a high, but now defensible, PR-AUC of 0.991, with 95.6–95.7 % recall at a 0.1 % false-alarm budget. Generalisation to a new attack tool is far lower (61–63 % recall).
+* **The MLP vs trees question has no single winner.**
+  - In-distribution, the two are tied.
+  - The MLP degrades more gracefully under a rate shift and is 9× cheaper at inference.
+  - HGB is more reproducible across seeds, slightly better on the unseen DDoS ranking, and much cheaper to train.
+* **Limitations:**
+  - Session boundaries are inferred from minute-resolution timestamps; 2.29 % of flows are borderline (A.7).
+  - Heartbleed and SQL injection cannot be evaluated on test.
+  - Labels contain noise (Case 2).
+  - Only HGB was retrained for the mitigation probe.
+  - Inference latency is batch CPU latency on one laptop.
+* **Future work:**
+  - session- or host-level aggregation (detecting unanswered connection floods);
+  - corrected labels (Engelen et al., 2021);
+  - multi-class training for rare families;
+  - rate-invariant features or per-network threshold calibration;
+  - a second dataset (e.g. CSE-CIC-IDS2018) for a cross-dataset test.
 
 ## Screenshots
 
-All screenshots were captured from the executed notebooks on our machine (`tools/make_screenshots.py`, headless Chrome) and are stored in `screenshots/`. Each shows a cell with its code and output. Key ones:
+All screenshots were captured from the executed notebooks on our machine (`tools/make_screenshots.py`, headless Chrome) and are stored in `screenshots/`. Each shows a notebook cell with its code and output.
 
-| | |
+| Topic | Files |
 |---|---|
-| Environment / hardware | `screenshots/A1-env.png` |
-| Prefix artefact, AUC audit, naive pipeline | `A3-artefact.png`, `A4-auc.png`, `A5-naive.png` |
-| Canonicalisation, scenario, split + zero overlap | `A7-canon.png`, `A8-scenario.png`, `A10-split.png`, `A11-shift.png` |
-| Train-only preprocessing | `A13-prep.png` |
-| Baseline tuning / final runs | `B2-lr-grid.png`, `B3-hgb-grid.png`, `B4-final.png` |
-| MLP grid / training logs / ablation / threshold | `C2-grid.png`, `C3-train.png`, `C5-ablation.png`, `C6-threshold.png` |
-| Benchmark table / shift / mitigation / error cases | `D2-table.png`, `D4-shift.png`, `D4b-mitigation.png`, `D7-case1.png`, `D8-case2.png`, `D9-case3.png` |
+| Environment / hardware, loading, class counts | `A1-env.png`, `A2-load.png`, `A3-classes.png` |
+| Data quality, naive pipeline, identifier leakage, de-duplication | `A4-quality.png`, `A5-naive.png`, `A6-ids.png`, `A7-dedup.png` |
+| Sessions, window choice, split + zero-overlap proof, class shift | `A8-heldout.png`, `A9-window.png`, `A10-split.png`, `A11-shift.png` |
+| Fingerprint audit, feature decisions, drift, train-only preprocessing | `A12-fingerprint.png`, `A13-decisions.png`, `A14-drift.png`, `A15-prep.png` |
+| Baseline tuning / final runs / importance | `B2-lr-grid.png`, `B3-hgb-grid.png`, `B4-final.png`, `B5-importance.png` |
+| MLP architecture / grid / training logs / curves / ablation / threshold | `C1-arch.png` … `C6-threshold.png` |
+| Benchmark table, base rate, shift, confusion matrices | `D2-table.png`, `D3-baserate.png`, `D4-shift.png`, `D4b-shift-attack.png`, `D5-cm.png` |
+| Error geometry, cases 1–4, mitigation | `D6-geometry.png`, `D7-case1.png` … `D10-case4.png`, `D11-mitigation.png` |
 | JupyterLab UI | `LAB-03-mlp.png`, `LAB-04-benchmark.png` |
 
 ![Benchmark table (notebook screenshot)](screenshots/D2-table.png)
 
 ## References
 
-1. A. Prasad, S. Chandra. *PhiUSIIL: A diverse security profile empowered phishing URL detection framework based on similarity index and incremental learning.* Computers & Security 136 (2024) 103545. Dataset: UCI ML Repository #967, CC BY 4.0.
-2. D. Arp et al. *Dos and Don'ts of Machine Learning in Computer Security.* USENIX Security 2022 (sampling bias, spurious correlations, data snooping).
-3. S. Kaufman, S. Rosset, C. Perlich. *Leakage in Data Mining: Formulation, Detection, and Avoidance.* ACM TKDD 2012.
-4. K. He et al. *Identity Mappings in Deep Residual Networks.* ECCV 2016.
-5. I. Loshchilov, F. Hutter. *SGDR: Stochastic Gradient Descent with Warm Restarts.* ICLR 2017; *Decoupled Weight Decay Regularization (AdamW).* ICLR 2019.
-6. T.-Y. Lin et al. *Focal Loss for Dense Object Detection.* ICCV 2017.
-7. S. Ioffe, C. Szegedy. *Batch Normalization.* ICML 2015; J. L. Ba et al. *Layer Normalization.* 2016; N. Srivastava et al. *Dropout.* JMLR 2014.
-8. F. Pedregosa et al. *Scikit-learn.* JMLR 2011; A. Paszke et al. *PyTorch.* NeurIPS 2019.
-9. Mozilla Public Suffix List (via `tldextract`, offline snapshot).
-10. A. Hannousse, S. Yahiouche. *Web page phishing detection* dataset, Mendeley Data 2021 (planned cross-dataset test, not used).
+1. I. Sharafaldin, A. Habibi Lashkari, A. A. Ghorbani. *Toward Generating a New Intrusion Detection Dataset and Intrusion Traffic Characterization.* ICISSP 2018. Dataset: CIC-IDS2017, Canadian Institute for Cybersecurity, University of New Brunswick.
+2. G. Engelen, V. Rimmer, W. Joosen. *Troubleshooting an Intrusion Detection Dataset: the CICIDS2017 Case Study.* IEEE S&P Workshops (WTMC) 2021.
+3. D. Arp et al. *Dos and Don'ts of Machine Learning in Computer Security.* USENIX Security 2022.
+4. S. Kaufman, S. Rosset, C. Perlich. *Leakage in Data Mining: Formulation, Detection, and Avoidance.* ACM TKDD 2012.
+5. K. He et al. *Identity Mappings in Deep Residual Networks.* ECCV 2016.
+6. I. Loshchilov, F. Hutter. *SGDR: Stochastic Gradient Descent with Warm Restarts.* ICLR 2017; *Decoupled Weight Decay Regularization.* ICLR 2019.
+7. T.-Y. Lin et al. *Focal Loss for Dense Object Detection.* ICCV 2017.
+8. S. Ioffe, C. Szegedy. *Batch Normalization.* ICML 2015; J. L. Ba et al. *Layer Normalization.* 2016; N. Srivastava et al. *Dropout.* JMLR 2014; D. Hendrycks, K. Gimpel. *GELU.* 2016.
+9. F. Pedregosa et al. *Scikit-learn.* JMLR 2011; A. Paszke et al. *PyTorch.* NeurIPS 2019.
 
 ## Generative-AI disclosure
 
-In line with the course policy we disclose that this project was developed with the help of **Claude (Anthropic)**, an AI coding assistant. It was used to write and run the code in `src/` and `notebooks/`, generate figures and screenshots, and draft this report. Every number in this report was produced by executing the notebooks in this repository on our own laptop (outputs are saved in the notebooks and in `results/`). The team is responsible for the experimental design choices and must be able to explain every step during the individual defence.
+In line with the course policy, we disclose that this project was developed with the help of **Claude (Anthropic)**, an AI coding assistant. It was used to:
+
+- write and run the code in `src/` and `notebooks/`;
+- generate figures and screenshots;
+- draft this report.
+
+Every number in this report was produced by executing the notebooks in this repository on our own laptop; the outputs are saved in the notebooks and in `results/`. The team verified the results and is responsible for the experimental design choices. Each member must be able to explain every step during the individual defence.
 
 ## Team
 
-Group **CS-2403** — **Ismadillaev Yerasyl**, **Nurislam Kuramys**.
+Group **CS-2403**: **Ismadillaev Yerasyl**, **Nurislam Kuramys**.

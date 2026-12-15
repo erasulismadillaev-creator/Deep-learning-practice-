@@ -41,7 +41,7 @@ def main() -> None:
             page.pdf(path=str(OUT), format="A4", print_background=True,
                      display_header_footer=True, header_template="<span></span>",
                      footer_template="<div style='font-size:8px;width:100%;text-align:center;color:#777'>"
-                                     "DLC Assignment 1 · Phishing URL Detection · CS-2403 · page <span class='pageNumber'></span>"
+                                     "DLC Assignment 1 · CIC-IDS2017 Intrusion Detection · CS-2403 · page <span class='pageNumber'></span>"
                                      " / <span class='totalPages'></span></div>",
                      margin={"top": "16mm", "bottom": "16mm", "left": "14mm", "right": "14mm"})
             browser.close()
